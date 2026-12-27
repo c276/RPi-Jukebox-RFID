@@ -272,6 +272,12 @@
       "title": "Allgmeine Einstellungen",
       "show_covers": {
         "title": "Cover anzeigen"
+      },
+      "player_availability": {
+        "title": "Verfügbare Player",
+        "description": "Deaktiviere Player, die du nicht verwenden möchtest.",
+        "youtube": "YouTube-Player",
+        "spotify_soloist": "Spotify-(Soloist-)Player"
       }
     },
     "timers": {

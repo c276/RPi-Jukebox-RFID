@@ -1,7 +1,12 @@
 import { createContext } from 'react';
 
 const AppSettingsContext = createContext({
-  showCovers: true,
+  settings: {
+    show_covers: true,
+    youtube_enabled: true,
+    spotify_soloist_enabled: true,
+  },
+  setSettings: () => {},
 });
 
 export default AppSettingsContext;

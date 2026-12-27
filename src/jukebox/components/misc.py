@@ -113,9 +113,15 @@ def empty_rpc_call(msg: str = ''):
 def get_app_settings():
     """Return settings for web app stored in jukebox.yaml"""
     show_covers = cfg.setndefault('webapp', 'show_covers', value=True)
+    youtube_enabled = cfg.setndefault(
+        'playerhybrid', 'youtube_enabled', value=True) is True
+    spotify_soloist_enabled = cfg.setndefault(
+        'playerhybrid', 'spotify_soloist_enabled', value=True) is True
 
     return {
-        'show_covers': show_covers
+        'show_covers': show_covers,
+        'youtube_enabled': youtube_enabled,
+        'spotify_soloist_enabled': spotify_soloist_enabled,
     }
 
 
@@ -123,4 +129,10 @@ def get_app_settings():
 def set_app_settings(settings={}):
     """Set configuration settings for the web app."""
     for key, value in settings.items():
-        cfg.setn('webapp', key, value=value)
+        if key in {'youtube_enabled', 'spotify_soloist_enabled'}:
+            if not isinstance(value, bool):
+                raise ValueError(f'{key} must be a boolean setting.')
+            cfg.setn('playerhybrid', key, value=value)
+        else:
+            cfg.setn('webapp', key, value=value)
+    cfg.save(only_if_changed=True)

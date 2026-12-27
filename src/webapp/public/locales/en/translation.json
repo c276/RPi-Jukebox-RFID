@@ -272,6 +272,12 @@
       "title": "General Settings",
       "show_covers": {
         "title": "Show Cover Art"
+      },
+      "player_availability": {
+        "title": "Available Players",
+        "description": "Disable players you do not want to use.",
+        "youtube": "YouTube player",
+        "spotify_soloist": "Spotify (Soloist) player"
       }
     },
     "timers": {

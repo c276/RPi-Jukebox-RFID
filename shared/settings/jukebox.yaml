@@ -203,6 +203,8 @@ webapp:
   # Defaults to true
   show_covers: true
 playerhybrid:
+  youtube_enabled: true
+  spotify_soloist_enabled: true
   library:
     update_on_startup: true
     check_user_rights: true

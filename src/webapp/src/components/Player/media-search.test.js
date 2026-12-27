@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 
+import AppSettingsContext from '../../context/appsettings/context';
 import request from '../../utils/request';
 import MediaSearch from './media-search';
 
@@ -64,5 +65,24 @@ describe('media search', () => {
       'play_single',
       { song_url: 'spotify:track:abc123' },
     );
+  });
+
+  it('hides the media controls when both online players are disabled', () => {
+    render(
+      <AppSettingsContext.Provider value={{
+        settings: { youtube_enabled: false, spotify_soloist_enabled: false },
+        setSettings: jest.fn(),
+      }}>
+        <MediaSearch />
+      </AppSettingsContext.Provider>,
+    );
+
+    expect(screen.queryByText('player.media.title')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', {
+      name: 'player.media.youtube.query',
+    })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', {
+      name: 'player.media.spotify.uri',
+    })).not.toBeInTheDocument();
   });
 });

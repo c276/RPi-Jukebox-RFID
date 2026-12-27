@@ -28,6 +28,10 @@ logger = logging.getLogger('jb.PlayerHybrid')
 cfg = jukebox.cfghandler.get_handler('jukebox')
 
 
+class PlayerHybridError(RuntimeError):
+    pass
+
+
 class PlayerHybrid:
     """Interface to Hyprid Music Player Daemon"""
 
@@ -36,21 +40,41 @@ class PlayerHybrid:
         self._player_spotify = PlayerSpotify()
         self._player_youtube = PlayerYoutube()
         self._player_spotify_soloist = PlayerSpotifySoloist()
-        try:
-            self._player_spotify_soloist.start()
-        except PlayerSpotifySoloistError as error:
-            logger.warning('Spotify Soloist could not be started: %s', error)
-        # set mpd as default player
-        self.current_player = self._player_mpd
+        self._current_player = self._player_mpd
+        if self._player_is_enabled(self._player_spotify_soloist):
+            try:
+                self._player_spotify_soloist.start()
+            except PlayerSpotifySoloistError as error:
+                logger.warning('Spotify Soloist could not be started: %s', error)
         self._status_timer = multitimer.GenericEndlessTimerClass(
             'playerhybrid.status', 1, self._publish_player_status)
         self._status_timer.start()
 
+    @property
+    def current_player(self):
+        if not self._player_is_enabled(self._current_player):
+            self._current_player = self._player_mpd
+        return self._current_player
+
+    def _player_is_enabled(self, player):
+        if player is self._player_youtube:
+            return cfg.setndefault('playerhybrid', 'youtube_enabled', value=True) is True
+        if player is self._player_spotify_soloist:
+            return cfg.setndefault(
+                'playerhybrid', 'spotify_soloist_enabled', value=True) is True
+        return True
+
+    def _require_player_enabled(self, player, name):
+        if not self._player_is_enabled(player):
+            raise PlayerHybridError(f'{name} playback is disabled in Settings.')
+
     def exit(self):
         logger.debug("Exit routine of players started")
         self._status_timer.cancel()
-        self._player_youtube.exit()
-        self._player_spotify_soloist.exit()
+        if self._player_is_enabled(self._player_youtube):
+            self._player_youtube.exit()
+        if self._player_is_enabled(self._player_spotify_soloist):
+            self._player_spotify_soloist.exit()
         self._player_spotify.exit()
         return self._player_mpd.exit()
 
@@ -68,23 +92,28 @@ class PlayerHybrid:
         Set the current player based on the player type.
         :param player: One of the active player implementations
         """
-        if self.current_player != player:
+        if not self._player_is_enabled(player):
+            raise PlayerHybridError('The selected player is disabled in Settings.')
+        current_player = self.current_player
+        if current_player != player:
             logger.debug("Switching player")
             try:
-                self.current_player.stop()
+                current_player.stop()
             except PlayerSpotifySoloistError as error:
-                if self.current_player is not self._player_spotify_soloist:
+                if current_player is not self._player_spotify_soloist:
                     raise
                 logger.warning('Could not pause Soloist while switching players: %s', error)
-            self.current_player.reset_current_playback()
-            self.current_player = player
+            current_player.reset_current_playback()
+            self._current_player = player
 
     def _play_spotify_uri(self, uri):
+        self._require_player_enabled(self._player_spotify_soloist, 'Spotify Soloist')
         normalized_uri = spotify_uri(uri)
         self.set_current_player(self._player_spotify_soloist)
         self._player_spotify_soloist.play_single(normalized_uri)
 
     def _play_youtube_url(self, url):
+        self._require_player_enabled(self._player_youtube, 'YouTube')
         self.set_current_player(self._player_youtube)
         self._player_youtube.play_single(url)
 
@@ -93,10 +122,12 @@ class PlayerHybrid:
 
     @plugs.tag
     def search_youtube(self, query):
+        self._require_player_enabled(self._player_youtube, 'YouTube')
         return self._player_youtube.search(query)
 
     @plugs.tag
     def play_youtube(self, url, title=None, uploader=None, thumbnail=None):
+        self._require_player_enabled(self._player_youtube, 'YouTube')
         if not is_youtube_url(url):
             raise PlayerYoutubeError('Please provide a valid HTTPS YouTube URL.')
         self.set_current_player(self._player_youtube)
@@ -108,6 +139,7 @@ class PlayerHybrid:
 
     @plugs.tag
     def set_spotify_soloist_api_key(self, api_key):
+        self._require_player_enabled(self._player_spotify_soloist, 'Spotify Soloist')
         return self._player_spotify_soloist.set_api_key(api_key)
 
     @plugs.tag

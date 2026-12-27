@@ -93,6 +93,9 @@ playermpd:
   stopped_prev_action: prev
   # Must be one of: 'none', 'next', 'rewind':
   stopped_next_action: next
+playerhybrid:
+  youtube_enabled: true
+  spotify_soloist_enabled: true
 playeryoutube:
   mpv_bin: /usr/bin/mpv
   yt_dlp_bin: /usr/bin/yt-dlp

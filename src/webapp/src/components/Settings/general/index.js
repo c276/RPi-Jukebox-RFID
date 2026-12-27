@@ -11,6 +11,7 @@ import {
   Grid,
 } from '@mui/material';
 import ShowCovers from './show-covers';
+import PlayerAvailability from './player-availability';
 
 const SettingsGeneral = () => {
   const { t } = useTranslation();
@@ -30,6 +31,7 @@ const SettingsGeneral = () => {
           sx={{ '& > .MuiGrid-root:not(:last-child)': spacer }}
         >
           <ShowCovers />
+          <PlayerAvailability />
         </Grid>
       </CardContent>
     </Card>
