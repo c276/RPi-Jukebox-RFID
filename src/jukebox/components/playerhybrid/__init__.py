@@ -14,18 +14,20 @@ import misc
 from .playcontentcallback import PlayContentCallbacks, PlayCardState
 
 from components.playermpd import PlayerMPD
-from components.playerspotify import PlayerSpotify
 
 logger = logging.getLogger('jb.PlayerHybrid')
 cfg = jukebox.cfghandler.get_handler('jukebox')
 
+class DummyPlayer:
+   def __getattr__(self, name):
+        return lambda *args, **kwargs: None
 
 class PlayerHybrid:
     """Interface to Hyprid Music Player Daemon"""
 
     def __init__(self):
         self._player_mpd = PlayerMPD()
-        self._player_spotify = PlayerSpotify()
+        self._player_spotify = DummyPlayer()
         # set mpd as default player
         self.current_player = self._player_mpd
 
