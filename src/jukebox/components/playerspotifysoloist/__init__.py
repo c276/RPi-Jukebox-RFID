@@ -1,12 +1,10 @@
 import asyncio
 import json
 import logging
-import os
 import re
 import socket
 import subprocess
 import time
-from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlparse
 
@@ -19,13 +17,6 @@ cfg = jukebox.cfghandler.get_handler('jukebox')
 
 class PlayerSpotifySoloistError(RuntimeError):
     pass
-
-
-def _configured_path(value: str) -> Path:
-    path = Path(value).expanduser()
-    if path.is_absolute():
-        return path
-    return Path(__file__).resolve().parents[2] / path
 
 
 def spotify_uri(value: str) -> str:
@@ -57,65 +48,40 @@ def spotify_uri(value: str) -> str:
 
 class PlayerSpotifySoloist:
     def __init__(self):
-        self.binary = str(_configured_path(cfg.setndefault(
-            'playerspotifysoloist', 'binary', value='/usr/local/bin/soloist')))
-        self.data_dir = _configured_path(cfg.setndefault(
-            'playerspotifysoloist', 'data_dir',
-            value='../../shared/settings/spotify-soloist'))
-        self.cache_dir = _configured_path(cfg.setndefault(
-            'playerspotifysoloist', 'cache_dir',
-            value='../../shared/settings/spotify-soloist-cache'))
-        self.device_name = cfg.setndefault(
-            'playerspotifysoloist', 'device_name', value='RPi-Jukebox')
+        self.docker_bin = str(cfg.setndefault(
+            'playerspotifysoloist', 'docker_bin', value='/usr/bin/docker'))
+        self.container_name = cfg.setndefault(
+            'playerspotifysoloist', 'container_name', value='soloist')
+        self.container_data_dir = cfg.setndefault(
+            'playerspotifysoloist', 'container_data_dir',
+            value='/data/soloist')
         self.ws_host = cfg.setndefault(
             'playerspotifysoloist', 'websocket_host', value='127.0.0.1')
         self.ws_port = int(cfg.setndefault(
             'playerspotifysoloist', 'websocket_port', value=8765))
         self.endpoint = f'ws://{self.ws_host}:{self.ws_port}'
-        self.process: Optional[subprocess.Popen] = None
         self.current_uri: Optional[str] = None
-        self._state: dict[str, Any] = {}
 
     def start(self) -> None:
-        if self.process and self.process.poll() is None:
-            return
-        self.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(self.data_dir, 0o700)
-        os.chmod(self.cache_dir, 0o700)
         try:
-            self.process = subprocess.Popen(
-                [
-                    self.binary,
-                    '--device-name', self.device_name,
-                    '--data-dir', str(self.data_dir),
-                    '--cache-dir', str(self.cache_dir),
-                    '--ws', self.endpoint.removeprefix('ws://'),
-                    '--volume-normalization', 'normal',
-                ],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except FileNotFoundError as error:
+            with socket.create_connection((self.ws_host, self.ws_port), timeout=0.25):
+                return
+        except OSError as error:
             raise PlayerSpotifySoloistError(
-                f'Spotify Soloist executable not found: {self.binary}'
+                f'Spotify Soloist container is not reachable at {self.endpoint}. '
+                'Start it with Docker Compose and check its logs.'
             ) from error
-        self._wait_for_service()
 
-    def _wait_for_service(self) -> None:
-        deadline = time.monotonic() + 5
+    def _wait_for_service(self, timeout: float = 30) -> None:
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if self.process.poll() is not None:
-                raise PlayerSpotifySoloistError(
-                    f'Spotify Soloist exited during startup with status {self.process.returncode}.')
             try:
-                with socket.create_connection((self.ws_host, self.ws_port), timeout=0.1):
+                with socket.create_connection((self.ws_host, self.ws_port), timeout=0.25):
                     return
             except OSError:
-                time.sleep(0.1)
-        self._stop_process()
-        raise PlayerSpotifySoloistError('Timed out waiting for Spotify Soloist WebSocket.')
+                time.sleep(0.25)
+        raise PlayerSpotifySoloistError(
+            f'Spotify Soloist did not become reachable at {self.endpoint} after restart.')
 
     async def _command_async(self, command: str, **fields: Any) -> dict[str, Any]:
         try:
@@ -209,14 +175,11 @@ class PlayerSpotifySoloist:
         self.pause(1 if self.playerstatus().get('state') == 'play' else 0)
 
     def stop(self) -> None:
-        if self.process and self.process.poll() is None:
-            self.command('pause')
+        self.command('pause')
         self.current_uri = None
-        self._state = {}
 
     def reset_current_playback(self) -> None:
         self.current_uri = None
-        self._state = {}
 
     def next(self) -> None:
         self.command('skip_next')
@@ -245,15 +208,13 @@ class PlayerSpotifySoloist:
         api_key = api_key.strip()
         if not api_key or len(api_key) > 4096 or '\n' in api_key or '\r' in api_key:
             raise PlayerSpotifySoloistError('Enter a valid Spotify Soloist API key.')
-        was_running = bool(self.process and self.process.poll() is None)
-        if was_running:
-            self._stop_process()
-
-        self.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(self.data_dir, 0o700)
+        self.start()
         try:
             result = subprocess.run(
-                [self.binary, 'setup-api-key', '--data-dir', str(self.data_dir)],
+                [
+                    self.docker_bin, 'exec', '-i', self.container_name,
+                    'soloist', 'setup-api-key', '--data-dir', self.container_data_dir,
+                ],
                 input=api_key + '\n',
                 capture_output=True,
                 text=True,
@@ -261,67 +222,39 @@ class PlayerSpotifySoloist:
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            if was_running:
-                self.start()
             raise PlayerSpotifySoloistError(
-                'Could not save the Soloist API key; check the binary and try again.'
+                'Could not submit the API key to the Soloist container. '
+                'Check Docker access and container status.'
             ) from error
         if result.returncode != 0:
-            if was_running:
-                self.start()
             raise PlayerSpotifySoloistError(
-                'Soloist rejected the API key. Check the key and try again.')
+                'Soloist rejected the API key or Docker could not run setup-api-key. '
+                'Check the key and container logs.')
 
         try:
-            self.start()
+            restart = subprocess.run(
+                [self.docker_bin, 'restart', self.container_name],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise PlayerSpotifySoloistError(
+                'The API key was saved, but Docker could not restart the Soloist container.'
+            ) from error
+        if restart.returncode != 0:
+            raise PlayerSpotifySoloistError(
+                'The API key was saved, but Docker could not restart the Soloist container.')
+        try:
+            self._wait_for_service(timeout=60)
         except PlayerSpotifySoloistError as error:
             raise PlayerSpotifySoloistError(
-                'The API key was saved, but Spotify Soloist could not be restarted.'
+                'The API key was saved, but the Soloist container did not become ready.'
             ) from error
         return {'ok': True, 'restarted': True}
 
-    def _stop_process(self) -> None:
-        if self.process and self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait()
-
     def playerstatus(self) -> dict[str, Any]:
-        if not self.process:
-            return {
-                'source': 'spotify_soloist',
-                'songid': None,
-                'uri': None,
-                'title': None,
-                'artist': None,
-                'album': None,
-                'file': None,
-                'cover_url': None,
-                'state': 'stop',
-                'elapsed': '0',
-                'duration': '0',
-                'logged_in': False,
-            }
-        process_status = self.process.poll()
-        if process_status is not None:
-            return {
-                'source': 'spotify_soloist',
-                'songid': None,
-                'uri': None,
-                'title': None,
-                'artist': None,
-                'album': None,
-                'file': None,
-                'cover_url': None,
-                'state': 'stop',
-                'elapsed': '0',
-                'duration': '0',
-                'logged_in': False,
-                'error': f'Spotify Soloist exited with status {process_status}.',
-            }
         try:
             result = self.command('get_state')
             events = result.get('initial', [])
@@ -406,4 +339,4 @@ class PlayerSpotifySoloist:
             }
 
     def exit(self) -> None:
-        self._stop_process()
+        """Docker, not the jukebox daemon, owns the Soloist container lifecycle."""

@@ -8,7 +8,7 @@ from components.playerspotifysoloist import (
     PlayerSpotifySoloistError,
     spotify_uri,
 )
-from components.playeryoutube import PlayerYoutube, PlayerYoutubeError, is_youtube_url
+from components.playeryoutube import PlayerYoutube, is_youtube_url
 from jukebox.plugs import redact_sensitive_data
 
 
@@ -71,50 +71,39 @@ def test_youtube_search_parses_flat_results(monkeypatch):
     }]
 
 
-def test_soloist_key_is_piped_and_not_returned(monkeypatch, tmp_path):
+def test_soloist_key_is_piped_and_not_returned(monkeypatch):
     player = PlayerSpotifySoloist.__new__(PlayerSpotifySoloist)
-    player.binary = '/usr/local/bin/soloist'
-    player.data_dir = tmp_path / 'soloist'
-    player.cache_dir = tmp_path / 'cache'
-    player.ws_host = '127.0.0.1'
-    player.ws_port = 8765
-    player.process = None
-    process_args = {}
-    setup_args = {}
-
-    class Process:
-        def poll(self):
-            return None
+    player.docker_bin = '/usr/bin/docker'
+    player.container_name = 'soloist'
+    player.container_data_dir = '/data/soloist'
+    calls = []
 
     def run(args, **kwargs):
-        setup_args['args'] = args
-        setup_args.update(kwargs)
+        calls.append((args, kwargs))
         return SimpleNamespace(returncode=0, stdout='', stderr='')
 
-    def popen(args, **kwargs):
-        process_args['args'] = args
-        process_args.update(kwargs)
-        return Process()
-
+    monkeypatch.setattr(player, 'start', lambda: None)
+    monkeypatch.setattr(player, '_wait_for_service', lambda **_kwargs: None)
     monkeypatch.setattr('components.playerspotifysoloist.subprocess.run', run)
-    monkeypatch.setattr('components.playerspotifysoloist.subprocess.Popen', popen)
-    monkeypatch.setattr(player, '_wait_for_service', lambda: None, raising=False)
 
     result = player.set_api_key('private-test-key')
 
     assert result == {'ok': True, 'restarted': True}
-    assert setup_args['input'] == 'private-test-key\n'
-    assert 'private-test-key' not in setup_args['args']
-    assert 'private-test-key' not in process_args['args']
-    assert player.data_dir.stat().st_mode & 0o777 == 0o700
+    assert calls[0][1]['input'] == 'private-test-key\n'
+    assert calls[0][0] == [
+        '/usr/bin/docker', 'exec', '-i', 'soloist', 'soloist',
+        'setup-api-key', '--data-dir', '/data/soloist',
+    ]
+    assert calls[1][0] == ['/usr/bin/docker', 'restart', 'soloist']
+    assert all('private-test-key' not in args for args, _kwargs in calls)
 
 
-def test_soloist_key_errors_do_not_echo_secret(monkeypatch, tmp_path):
+def test_soloist_key_errors_do_not_echo_secret(monkeypatch):
     player = PlayerSpotifySoloist.__new__(PlayerSpotifySoloist)
-    player.binary = '/usr/local/bin/soloist'
-    player.data_dir = tmp_path / 'soloist'
-    player.cache_dir = tmp_path / 'cache'
-    player.process = None
+    player.docker_bin = '/usr/bin/docker'
+    player.container_name = 'soloist'
+    player.container_data_dir = '/data/soloist'
+    monkeypatch.setattr(player, 'start', lambda: None)
     secret = 'private-test-key'
     monkeypatch.setattr(
         'components.playerspotifysoloist.subprocess.run',
@@ -129,12 +118,8 @@ def test_soloist_key_errors_do_not_echo_secret(monkeypatch, tmp_path):
     assert secret not in str(error.value)
 
 
-def test_soloist_key_rejects_multiline_input(monkeypatch, tmp_path):
+def test_soloist_key_rejects_multiline_input():
     player = PlayerSpotifySoloist.__new__(PlayerSpotifySoloist)
-    player.binary = '/usr/local/bin/soloist'
-    player.data_dir = tmp_path / 'soloist'
-    player.cache_dir = tmp_path / 'cache'
-    player.process = None
 
     with pytest.raises(PlayerSpotifySoloistError):
         player.set_api_key('line one\nline two')
@@ -142,7 +127,6 @@ def test_soloist_key_rejects_multiline_input(monkeypatch, tmp_path):
 
 def test_soloist_status_maps_current_track_and_position():
     player = PlayerSpotifySoloist.__new__(PlayerSpotifySoloist)
-    player.process = SimpleNamespace(poll=lambda: None)
     player.command = lambda _command: {
         'initial': [{'type': 'auth_state', 'logged_in': True}],
         'response': {

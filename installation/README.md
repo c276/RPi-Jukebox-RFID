@@ -82,9 +82,9 @@ systemctl --user status spotifyd
 ## YouTube and Spotify Soloist players
 
 The jukebox hybrid player can play local MPD tracks, YouTube audio, and Spotify
-through Spotify Soloist. YouTube search and playback use `yt-dlp` and `mpv`;
-Soloist is started and restarted by the jukebox daemon as a native child
-process. No media-player containers are used.
+through Spotify Soloist. YouTube search and playback use `yt-dlp` and `mpv` on
+the Raspberry Pi host. Spotify Soloist runs in a Debian Trixie Docker container
+so its runtime does not depend on the Raspberry Pi OS version.
 
 For an existing installation, set `modules.named.player: playerhybrid` in
 `shared/settings/jukebox.yaml`; fresh installations use the hybrid player by
@@ -94,30 +94,122 @@ the Raspberry Pi and installs the Python WebSocket client from the repository's
 
 ```bash
 sudo apt update
-sudo apt install -y mpv yt-dlp
+sudo apt install -y mpv curl
+
+sudo python3 -m pip install 'yt-dlp==2025.08.11'
+```
+check
+```bash
+yt-dlp --version
+mpv --version
 ```
 
-Install the Soloist binary separately because Spotify does not permit this
-project to redistribute it:
+### Prepare the Soloist container on the Raspberry Pi
 
-1. Download the Linux build for the Pi's architecture from Spotify's official
-   [Soloist Getting Started guide](https://developer.spotify.com/personal/documentation/soloist/tutorials/getting-started).
-2. Install the executable at `/usr/local/bin/soloist` and make it executable:
+1. Install Docker Engine and the Docker Compose plugin for the Pi's OS and CPU
+   architecture using Docker's [installation guide](https://docs.docker.com/engine/install/).
+   Verify that `docker compose version` works. Do not install Docker on the
+   development machine as part of this setup.
+
+2. Make a directory outside the jukebox repository for the container, binary,
+   and persistent Soloist data. Copy the checked-in container recipe there:
 
    ```bash
-   sudo install -m 0755 /path/to/downloaded/soloist /usr/local/bin/soloist
+   mkdir -p "$HOME/soloist-container"
+   cp /path/to/RPi-Jukebox-RFID/installation/soloist/Dockerfile \
+      /path/to/RPi-Jukebox-RFID/installation/soloist/.dockerignore \
+      /path/to/RPi-Jukebox-RFID/installation/soloist/docker-compose.yml \
+      "$HOME/soloist-container/"
+   cd "$HOME/soloist-container"
    ```
 
-3. Open **Settings → Spotify Soloist** in the jukebox webapp and paste the API
-   key created in the Spotify Developer Dashboard. The backend pipes the key
-   to `soloist setup-api-key` on stdin; it is not saved in jukebox settings or
-   returned to the browser. Soloist's private state is stored in
-   `shared/settings/spotify-soloist/`.
+   Replace `/path/to/RPi-Jukebox-RFID` with the actual checkout path.
 
-The Soloist settings action restarts the player automatically. Keep the
-webapp on a trusted LAN: the current RPC/UI has no separate administrator
-authentication, and deployments without HTTPS do not encrypt the key while it
-is submitted. Do not expose the jukebox webapp or Soloist WebSocket publicly.
+3. Download the official Soloist release for the Pi's CPU architecture from
+   Spotify's [Soloist Getting Started guide](https://developer.spotify.com/personal/documentation/soloist/tutorials/getting-started).
+   The following URL is for 32-bit ARM (`armv7l`); choose the matching official
+   archive for a 64-bit ARM (`aarch64`) system:
+
+   ```bash
+   curl --fail --location -o soloist.tar.gz \
+     https://soloist-builds.spotifycdn.com/soloist_release_arm32.tar.gz
+   mkdir extracted
+   tar -xzf soloist.tar.gz -C extracted
+   install -m 0755 extracted/soloist ./soloist
+   rm -r extracted soloist.tar.gz
+   ```
+
+   The Soloist executable is not redistributed by this project. The Docker
+   build installs its Trixie runtime libraries and copies this local binary
+   into the image; `.dockerignore` keeps the persistent data and other files
+   out of the build context.
+
+4. Configure PulseAudio paths using the same Linux account that runs the
+   jukebox daemon. Confirm that PulseAudio is running and that its native
+   socket and cookie exist:
+
+   ```bash
+   test -S "$XDG_RUNTIME_DIR/pulse/native"
+   test -f "$HOME/.config/pulse/cookie"
+   printf 'PULSE_RUNTIME_DIR=%s\nPULSE_COOKIE_PATH=%s\nHOST_UID=%s\nHOST_GID=%s\n' \
+     "$XDG_RUNTIME_DIR/pulse" "$HOME/.config/pulse/cookie" \
+     "$(id -u)" "$(id -g)" > .env
+   chmod 600 .env
+   mkdir -m 700 -p soloist-data/soloist soloist-data/cache
+   ```
+
+   The container mounts the PulseAudio socket and cookie, uses host networking,
+   runs as the same UID/GID as the jukebox account, and binds Soloist's
+   WebSocket to `127.0.0.1:8765`. It does not publish the WebSocket on the LAN.
+   If the user-level PulseAudio service needs to be available at boot, enable
+   linger for this account (see the optional `loginctl enable-linger` note
+   above) or arrange for the container to start after PulseAudio.
+
+5. Build and start Soloist:
+
+   ```bash
+   docker compose build
+   docker compose up -d
+   docker compose ps
+   docker compose logs --tail=100 soloist
+   ```
+
+   The container uses `restart: unless-stopped`; its data and cache persist in
+   `soloist-data/soloist/` and `soloist-data/cache/` alongside the Compose file.
+
+6. Allow the jukebox daemon's Linux account to use Docker. Run this while
+   logged in as that account, then log out and back in (or reboot) for the new
+   group membership to apply:
+
+   ```bash
+   sudo usermod -aG docker "$USER"
+   ```
+
+   Membership in the `docker` group grants root-equivalent access to the Pi.
+   The jukebox uses this access only to send the API key to the configured
+   Soloist container and restart it. The defaults in
+   `resources/default-settings/jukebox.default.yaml` expect container name
+   `soloist`, data directory `/data/soloist`, and WebSocket
+   `127.0.0.1:8765`; keep these aligned with the Compose file if you customize
+   it. Restart the jukebox daemon after the new group membership has applied.
+
+7. Open **Settings → Spotify Soloist** in the jukebox webapp and paste the API
+   key created in the Spotify Developer Dashboard. The backend sends it on
+   stdin to `docker exec ... soloist setup-api-key`, then restarts the
+   container. The command runs as the same UID/GID configured for the Soloist
+   process, so the API key remains owned by the jukebox account. The key is not
+   included in command arguments, jukebox settings, or the response sent to the
+   browser. Soloist's private state lives in `soloist-data/soloist/`.
+
+The Soloist settings action requires the container to be running and the
+jukebox daemon account to have Docker access. Keep the webapp on a trusted LAN:
+the current RPC/UI has no separate administrator authentication, and
+deployments without HTTPS do not encrypt the key while it is submitted. Do not
+expose the jukebox webapp or Soloist WebSocket publicly.
+
+If playback or setup fails, inspect `docker compose logs soloist`, confirm the
+PulseAudio socket mount and cookie paths in `.env`, and verify that the
+container's WebSocket is listening on `127.0.0.1:8765`.
 
 [Enable logfile for jukebox]
 Copy service and timer files

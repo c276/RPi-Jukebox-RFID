@@ -1,0 +1,27 @@
+services:
+  soloist:
+    build: .
+    image: rpi-jukebox-soloist:trixie
+    container_name: soloist
+    restart: unless-stopped
+    network_mode: host
+    user: "${HOST_UID:?Set HOST_UID in .env}:${HOST_GID:?Set HOST_GID in .env}"
+    volumes:
+      - ./soloist-data:/data
+      - ${PULSE_RUNTIME_DIR:?Set PULSE_RUNTIME_DIR in .env}:/run/pulse
+      - ${PULSE_COOKIE_PATH:?Set PULSE_COOKIE_PATH in .env}:/run/pulse-cookie:ro
+    environment:
+      HOME: /data
+      PULSE_SERVER: unix:/run/pulse/native
+      PULSE_COOKIE: /run/pulse-cookie
+    command:
+      - --device-name
+      - RPi-Jukebox
+      - --data-dir
+      - /data/soloist
+      - --cache-dir
+      - /data/cache
+      - --ws
+      - 127.0.0.1:8765
+      - --volume-normalization
+      - normal

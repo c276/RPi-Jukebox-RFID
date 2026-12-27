@@ -70,7 +70,12 @@ class PlayerHybrid:
         """
         if self.current_player != player:
             logger.debug("Switching player")
-            self.current_player.stop()
+            try:
+                self.current_player.stop()
+            except PlayerSpotifySoloistError as error:
+                if self.current_player is not self._player_spotify_soloist:
+                    raise
+                logger.warning('Could not pause Soloist while switching players: %s', error)
             self.current_player.reset_current_playback()
             self.current_player = player
 

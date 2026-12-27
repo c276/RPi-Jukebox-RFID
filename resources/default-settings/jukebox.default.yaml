@@ -98,10 +98,9 @@ playeryoutube:
   yt_dlp_bin: /usr/bin/yt-dlp
   mpv_socket: ../../shared/settings/mpv-youtube.sock
 playerspotifysoloist:
-  binary: /usr/local/bin/soloist
-  data_dir: ../../shared/settings/spotify-soloist
-  cache_dir: ../../shared/settings/spotify-soloist-cache
-  device_name: RPi-Jukebox
+  docker_bin: /usr/bin/docker
+  container_name: soloist
+  container_data_dir: /data/soloist
   websocket_host: 127.0.0.1
   websocket_port: 8765
 playerspotify:
