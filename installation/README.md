@@ -32,11 +32,18 @@ Configure
 
 ```bash
 cp ~/RPi-Jukebox-RFID/resources/default-settings/spotifyd.conf ~/RPi-Jukebox-RFID/shared/settings/spotifyd.conf
+mkdir -p ~/.config/spotifyd
  echo "spotify-user" > ~/.config/spotifyd/spotify_username # NOTE: leading space to remove command from command history!
  echo "spotify-password" > ~/.config/spotifyd/spotify_password # NOTE: leading space to remove command from command history!
+printf '%s\n' 'YOUR_SPOTIFY_DEVELOPER_APP_CLIENT_ID' > ~/.config/spotifyd/CLIENT_ID
+chmod 600 ~/.config/spotifyd/CLIENT_ID
 sudo cp ~/RPi-Jukebox-RFID/resources/default-services/spotifyd.service usr/lib/systemd/user/spotifyd.service
 sudo nano usr/lib/systemd/user/spotifyd.service # check if the config path is correct!
 ```
+
+The Spotify Web API integration uses Authorization Code with PKCE. Do not create or copy a Client Secret to the jukebox. In the Spotify Developer Dashboard, register the exact redirect URI `http://127.0.0.1:8888/callback` for the app. The app owner is automatically allowed and does not need to be added under User Management; the owner must meet Spotify's current Development Mode requirements, including Premium. Then open the jukebox Web UI's **Settings → Spotify**, authorize using the Spotify account that owns the developer app, and paste the complete redirect URL back into the form. Access tokens refresh automatically; Spotify may require a new authorization after six months.
+
+The Spotify Web API account and the `spotifyd` account must match so the Web API can control the jukebox's Spotify Connect device. Keep the existing `spotifyd` username/password files separate from the Web API Client ID and token cache.
 
 Enable and start user service
 

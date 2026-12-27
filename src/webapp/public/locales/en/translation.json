@@ -196,6 +196,27 @@
   },
   "settings": {
     "feature-not-enabled": "🚧 This feature is not yet enabled.",
+    "spotify": {
+      "title": "Spotify",
+      "description": "Connect the Spotify account that owns the developer app. Register this exact redirect URI in the Spotify Developer Dashboard: http://127.0.0.1:8888/callback.",
+      "status": {
+        "loading": "Checking Spotify authorization…",
+        "connected": "Spotify is connected. Access tokens refresh automatically; Spotify may require you to reconnect about every six months.",
+        "not_connected": "Spotify is not connected.",
+        "reauthorization_required": "Spotify needs to be authorized again.",
+        "unavailable": "Spotify authorization status is unavailable."
+      },
+      "connect": "Connect or reconnect Spotify",
+      "openAuthorization": "Open Spotify authorization",
+      "pasteInstructions": "After approving, copy the complete URL from the browser address bar and paste it below. The browser may show a connection error after redirecting; the URL is still needed. Do not paste your Spotify password.",
+      "redirectLabel": "Complete redirect URL",
+      "finish": "Finish authorization",
+      "errors": {
+        "start": "Could not start Spotify authorization.",
+        "invalidRedirect": "Paste the complete URL returned by Spotify.",
+        "denied": "Spotify authorization was declined. Start again if you want to connect."
+      }
+    },
     "dialogs": {
       "reboot": {
         "title": "Reboot",

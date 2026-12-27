@@ -108,7 +108,7 @@ class RpcServer:
 
             client_request = json.loads(message)
 
-            logger.debug(f"Request: {client_request}")
+            logger.debug(f"Request: {plugs.redact_sensitive_data(client_request)}")
             error = None
             result = None
 
@@ -148,5 +148,5 @@ class RpcServer:
                 logger.warning(f"Ignoring unknown request keys: {client_request.keys()}")
 
             # Send reply back to client
-            logger.debug(f"Sending response: {response}")
+            logger.debug(f"Sending response: {plugs.redact_sensitive_data(response)}")
             self.socket.send_string(json.dumps(response))

@@ -94,6 +94,34 @@ import traceback
 logger = logging.getLogger('jb.plugin')
 logger_call = logging.getLogger('jb.plugin.call')
 
+_SENSITIVE_LOG_KEYS = {
+    'access_token',
+    'authorization_url',
+    'authorization_code',
+    'client_secret',
+    'code',
+    'code_challenge',
+    'code_verifier',
+    'password',
+    'refresh_token',
+    'redirect_url',
+    'state',
+    'token',
+}
+
+
+def redact_sensitive_data(value):
+    """Redact credentials and OAuth callback values before logging request data."""
+    if isinstance(value, dict):
+        return {
+            key: '<redacted>' if str(key).casefold() in _SENSITIVE_LOG_KEYS
+            else redact_sensitive_data(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return type(value)(redact_sensitive_data(item) for item in value)
+    return value
+
 # Do I want to use this?
 PluginType = Callable[..., Any]
 
@@ -692,7 +720,10 @@ def _call(package: str, plugin: str, method: Optional[str] = None, *,
     """
     if logger_call.isEnabledFor(logging.DEBUG):
         m = f".{method}" if method is not None else ''
-        logger_call.debug(f"Calling: {package}.{plugin}{m}(args={args}, kwargs={kwargs})")
+        logger_call.debug(
+            f"Calling: {package}.{plugin}{m}"
+            f"(args={redact_sensitive_data(args)}, kwargs={redact_sensitive_data(kwargs)})"
+        )
 
     func, args, kwargs = dereference(package, plugin, method, args=args, kwargs=kwargs)
     if as_thread is True:
@@ -758,7 +789,10 @@ def call_ignore_errors(package: str, plugin: str, method: Optional[str] = None, 
         name = f'{package}.{plugin}'
         if method is not None:
             name += f'.{method}'
-        logger.error(f"Ignoring failed call: '{name}(args={args}, kwargs={kwargs})'")
+        logger.error(
+            f"Ignoring failed call: '{name}'"
+            f"(args={redact_sensitive_data(args)}, kwargs={redact_sensitive_data(kwargs)})"
+        )
         logger.error(f"Reason: {e.__class__.__name__}: {e}")
         logger.error(f"Detailed reason:\n{traceback.format_exc()}")
     finally:

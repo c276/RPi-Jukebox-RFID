@@ -6,11 +6,11 @@ Provides class-based interface for Spotify control.
 """
 
 import spotipy
-from spotipy.oauth2 import SpotifyOAuth
 import os
 import logging
 import subprocess
 import functools
+import threading
 import time
 
 import jukebox.plugs as plugs
@@ -19,15 +19,17 @@ import jukebox.cfghandler
 import jukebox.utils as utils
 from jukebox.NvManager import nv_manager
 
+from .auth import (
+    SpotifyAuthorization,
+    SpotifyAuthError,
+)
+
 logger = logging.getLogger("jb.PlayerSpotify")
 cfg = jukebox.cfghandler.get_handler('jukebox')
 
 CLIENT_ID_PATH = os.path.expanduser('~/.config/spotifyd/CLIENT_ID')
-CLIENT_SECRET_PATH = os.path.expanduser('~/.config/spotifyd/CLIENT_SECRET')
-REDIRECT_URI = 'https://example.com/callback'
+REDIRECT_URI = 'http://127.0.0.1:8888/callback'
 CACHE_PATH = os.path.expanduser('~/.cache/spotify_controller')
-ERROR_SOUND_PATH = '/home/pi/RPi-Jukebox-RFID/resources/audio/error.wav'
-LAST_PLAY_ERROR = -1
 
 SCOPE = (
     "user-modify-playback-state "
@@ -40,51 +42,33 @@ SCOPE = (
 DEVICE_NAME = "spotifyd-pi"
 
 
-def read_secret(file_path):
-    try:
-        with open(file_path, 'r') as f:
-            return f.read().strip()
-    except Exception as e:
-        logger.error(f"Error reading secret from {file_path}: {e}")
-        return None
-
-def play_error_sound():
-    # only play error sound every 30 seconds to avoid spamming the sound in case of repeated errors
-    global LAST_PLAY_ERROR, ERROR_SOUND_PATH
-    now = time.today()
-    if now - LAST_PLAY_ERROR > 30:
-        subprocess.run(['aplay', ERROR_SOUND_PATH])
-        LAST_PLAY_ERROR = now
-
-
-class SafeSpotifyWrapper:
-    def __init__(self, spotipy_client, error_sound: str = ERROR_SOUND_PATH):
-        self._client = spotipy_client
-        self._error_sound_path = error_sound
-        self._first_error_time = -1
-
-    def renew_spotipy_client(self, new_client):
-        if self._client != new_client:
-            self._client = new_client
+class SpotifyClientProxy:
+    def __init__(self, player):
+        self._player = player
+        self._client = None
+        self._access_token = None
+        self._lock = threading.RLock()
 
     def __getattr__(self, name):
-        attr = getattr(self._client, name)
-        if callable(attr):
-            def safe_call(*args, **kwargs):
+        def spotify_call(*args, **kwargs):
+            with self._lock:
+                client = self._get_client()
                 try:
-                    return attr(*args, **kwargs)
-                except Exception as e:
-                    logger.error(f"Spotify method '{name}' failed with: {e}")
-                    play_error_sound()
-                    self._first_error_time = time.time() if self._first_error_time == -1 else self._first_error_time
-                    if self._first_error_time > -1 and time.time() - self._first_error_time > 60:
-                        logger.error("Spotify API error occurred multiple times. Restarting spotifyd service.")
-                        os.system("systemctl -user restart spotifyd")
-                        self._first_error_time = -1
-                    return None
-            return safe_call
-        else:
-            return attr
+                    return getattr(client, name)(*args, **kwargs)
+                except spotipy.exceptions.SpotifyException as error:
+                    if error.http_status != 401:
+                        raise
+                    logger.info("Spotify returned 401; refreshing the access token and retrying once.")
+                    client = self._get_client(force_refresh=True)
+                    return getattr(client, name)(*args, **kwargs)
+        return spotify_call
+
+    def _get_client(self, force_refresh=False):
+        access_token = self._player.authorization.get_access_token(force_refresh=force_refresh)
+        if access_token != self._access_token:
+            self._client = spotipy.Spotify(auth=access_token)
+            self._access_token = access_token
+        return self._client
 
 
 class PlayerSpotify:
@@ -92,16 +76,13 @@ class PlayerSpotify:
     current_uri = None
 
     def __init__(self):
-        self.sp_oauth = SpotifyOAuth(
-            client_id=read_secret(CLIENT_ID_PATH),
-            client_secret=read_secret(CLIENT_SECRET_PATH),
+        self.authorization = SpotifyAuthorization(
+            client_id_path=CLIENT_ID_PATH,
+            cache_path=CACHE_PATH,
             redirect_uri=REDIRECT_URI,
             scope=SCOPE,
-            cache_path=CACHE_PATH,
-            open_browser=False,
-            show_dialog=True
         )
-        self._sp = None
+        self._sp = SpotifyClientProxy(self)
         self._device_id = None
 
         self.nvm = nv_manager()
@@ -149,45 +130,36 @@ class PlayerSpotify:
         device_id = self.get_device_id()
         if not device_id:
             logger.error("No Spotify device found. Please check your Spotify setup.")
-            play_error_sound()
             return None
         self._device_id = device_id
         return self._device_id
 
     @property
     def sp(self):
-        if self._sp:
-            self._sp.renew_spotipy_client(self.refresh_access_token())
-        else:
-            self._sp = SafeSpotifyWrapper(self.authenticate())
         return self._sp
 
     def exit(self):
-        self.sp.pause_playback(device_id=self.device_id)
-        self.music_player_status.save_to_json()
+        try:
+            if self.authorization.has_authorization() and self.device_id:
+                self.sp.pause_playback(device_id=self.device_id)
+        except (SpotifyAuthError, spotipy.exceptions.SpotifyException) as error:
+            logger.warning("Could not pause Spotify during shutdown: %s", error)
+        finally:
+            self.music_player_status.save_to_json()
 
-    def authenticate(self):
-        token_info = self.sp_oauth.get_cached_token()
-        if not token_info:
-            logger.error("Please authenticate Spotify manually and restart the client.")
-            return None
-        return spotipy.Spotify(auth=token_info['access_token'])
+    @plugs.tag
+    def get_spotify_auth_status(self):
+        return self.authorization.status()
 
-    def authenticate_manual(self):
-        print("\nPlease authenticate Spotify manually:")
-        auth_url = self.sp_oauth.get_authorize_url()
-        print(f"Open the following URL and paste the redirect URL after login:\n{auth_url}")
-        response = input("Paste redirect URL here: ").strip()
-        code = self.sp_oauth.parse_response_code(response)
-        token_info = self.sp_oauth.get_access_token(code)
-        return spotipy.Spotify(auth=token_info['access_token'])
+    @plugs.tag
+    def begin_spotify_authorization(self):
+        return self.authorization.begin_authorization()
 
-    def refresh_access_token(self):
-        token_info = self.sp_oauth.get_cached_token()
-        if token_info and self.sp_oauth.is_token_expired(token_info):
-            logger.info("Refreshing Spotify access token...")
-            token_info = self.sp_oauth.refresh_access_token(token_info['refresh_token'])
-        return spotipy.Spotify(auth=token_info['access_token'])
+    @plugs.tag
+    def complete_spotify_authorization(self, code, state):
+        result = self.authorization.complete_authorization(code, state)
+        self._device_id = None
+        return result
 
     def get_device_id(self):
         devices = self.sp.devices().get('devices', [])
@@ -214,20 +186,22 @@ class PlayerSpotify:
                                                          custom_action['kwargs'])
 
     def play_uri(self, uri):
-        self.current_uri = uri
         if not self.device_id:
-            return
+            return False
         if uri.startswith('spotify:playlist:'):
             self.sp.start_playback(device_id=self.device_id, context_uri=uri)
         elif uri.startswith('spotify:track:'):
             self.sp.start_playback(device_id=self.device_id, uris=[uri])
         else:
             logger.error(f"Unsupported URI: {uri}")
+            return False
+        self.current_uri = uri
+        return True
 
     def playback_control(self, command):
-        if not self.device_id:
-            return
         try:
+            if not self.device_id:
+                return
             if command == "play":
                 self.sp.start_playback(device_id=self.device_id)
             elif command in ("pause", "stop"):
@@ -250,8 +224,8 @@ class PlayerSpotify:
                     self.sp.start_playback(device_id=self.device_id)
             else:
                 logger.warning(f"Unknown command: {command}")
-        except spotipy.exceptions.SpotifyException as e:
-            logger.error(f"Spotify API error: {e}")
+        except (SpotifyAuthError, spotipy.exceptions.SpotifyException) as error:
+            logger.error("Spotify API error: %s", error)
 
     def volume(self, change):
         playback = self.sp.current_playback()
@@ -286,7 +260,11 @@ class PlayerSpotify:
         This is used when a new folder is played or the playback is stopped.
         """
         self.current_uri = None
-        self.sp.pause_playback(device_id=self.device_id)
+        try:
+            if self.device_id:
+                self.sp.pause_playback(device_id=self.device_id)
+        except (SpotifyAuthError, spotipy.exceptions.SpotifyException) as error:
+            logger.warning("Could not reset Spotify playback: %s", error)
         # self.nvm.save(cfg.getn('playerspotify', 'status_file'), self.music_player_status)
 
     # interface for jukebox.plugs
@@ -383,15 +361,19 @@ class PlayerSpotify:
 
     @plugs.tag
     def play_single(self, song_url):
-        if not self.device_id:
-            return
-        is_second_swipe = self.current_uri == song_url
+        try:
+            if not self.device_id:
+                return False
+            is_second_swipe = self.current_uri == song_url
 
-        if is_second_swipe and self.second_swipe_action:
-            logger.debug("Second swipe detected, resuming playback.")
-            self.second_swipe_action()
-            return
-        self.play_uri(song_url)
+            if is_second_swipe and self.second_swipe_action:
+                logger.debug("Second swipe detected, resuming playback.")
+                self.second_swipe_action()
+                return True
+            return self.play_uri(song_url)
+        except (SpotifyAuthError, spotipy.exceptions.SpotifyException) as error:
+            logger.error("Could not start Spotify playback: %s", error)
+            return False
 
     @plugs.tag
     def resume(self):

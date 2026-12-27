@@ -54,6 +54,10 @@ class PlayerHybrid:
             self.current_player.reset_current_playback()
             self.current_player = player
 
+    def _play_spotify_uri(self, uri):
+        if self._player_spotify.play_single(uri):
+            self.set_current_player(self._player_spotify)
+
     @plugs.tag
     def get_player_type_and_version(self):
         return self.current_player.get_player_type_and_version()
@@ -134,10 +138,10 @@ class PlayerHybrid:
     def play_single(self, song_url):
         logger.debug(f"Playing single song: {song_url}")
         if song_url.startswith('spotify:'):
-            self.set_current_player(self._player_spotify)
+            self._play_spotify_uri(song_url)
         else:
             self.set_current_player(self._player_mpd)
-        self.current_player.play_single(song_url)
+            self.current_player.play_single(song_url)
 
     @plugs.tag
     def resume(self):
@@ -161,10 +165,10 @@ class PlayerHybrid:
     def play_card(self, folder: str, recursive: bool = False):
         logger.debug(f"Playing folder: {folder}")
         if folder.startswith('spotify:'):
-            self.set_current_player(self._player_spotify)
+            self._play_spotify_uri(folder)
         else:
             self.set_current_player(self._player_mpd)
-        self.current_player.play_card(folder, recursive)
+            self.current_player.play_card(folder, recursive)
 
     @plugs.tag
     def get_single_coverart(self, song_url):
@@ -186,19 +190,19 @@ class PlayerHybrid:
     def play_folder(self, folder: str, recursive: bool = False) -> None:
         logger.debug(f"Playing folder: {folder}")
         if folder.startswith('spotify:'):
-            self.set_current_player(self._player_spotify)
+            self._play_spotify_uri(folder)
         else:
             self.set_current_player(self._player_mpd)
-        self.current_player.play_folder(folder, recursive)
+            self.current_player.play_folder(folder, recursive)
 
     @plugs.tag
     def play_album(self, albumartist: str, album: str):
         logger.debug(f"Playing album: {album}")
         if album.startswith('spotify:'):
-            self.set_current_player(self._player_spotify)
+            self._play_spotify_uri(album)
         else:
             self.set_current_player(self._player_mpd)
-        self.current_player.play_album(albumartist, album)
+            self.current_player.play_album(albumartist, album)
 
     @plugs.tag
     def queue_load(self, folder):
@@ -207,6 +211,18 @@ class PlayerHybrid:
     @plugs.tag
     def playerstatus(self):
         return self.current_player.playerstatus()
+
+    @plugs.tag
+    def get_spotify_auth_status(self):
+        return self._player_spotify.get_spotify_auth_status()
+
+    @plugs.tag
+    def begin_spotify_authorization(self):
+        return self._player_spotify.begin_spotify_authorization()
+
+    @plugs.tag
+    def complete_spotify_authorization(self, code, state):
+        return self._player_spotify.complete_spotify_authorization(code, state)
 
     @plugs.tag
     def playlistinfo(self):

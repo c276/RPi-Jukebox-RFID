@@ -52,6 +52,22 @@ const commands = {
     plugin: 'ctrl',
     method: 'playerstatus'
   },
+  getSpotifyAuthStatus: {
+    _package: 'player',
+    plugin: 'ctrl',
+    method: 'get_spotify_auth_status',
+  },
+  beginSpotifyAuthorization: {
+    _package: 'player',
+    plugin: 'ctrl',
+    method: 'begin_spotify_authorization',
+  },
+  completeSpotifyAuthorization: {
+    _package: 'player',
+    plugin: 'ctrl',
+    method: 'complete_spotify_authorization',
+    argKeys: ['code', 'state'],
+  },
 
   // Player Actions
   play: {
