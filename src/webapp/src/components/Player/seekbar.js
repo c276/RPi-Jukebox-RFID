@@ -55,7 +55,7 @@ const SeekBar = () => {
       <Grid item xs>
         <Slider
           aria-labelledby={t('player.seekbar.song-position')}
-          disabled={!playerstatus?.title}
+          disabled={!playerstatus?.title || playerstatus?.source === 'spotify_soloist'}
           onChange={handleSeekToPosition}
           onChangeCommitted={playFromNewTime}
           size="small"

@@ -188,6 +188,25 @@
     "seekbar": {
       "song-position": "Current position"
     },
+    "media": {
+      "title": "Online media",
+      "source": {
+        "youtube": "YouTube",
+        "spotify_soloist": "Spotify"
+      },
+      "youtube": {
+        "title": "Search YouTube",
+        "query": "Search by title or artist",
+        "search": "Search",
+        "play": "Play"
+      },
+      "spotify": {
+        "title": "Spotify",
+        "description": "Spotify does not offer catalogue search here. Paste a Spotify URI or link copied from Spotify.",
+        "uri": "Spotify URI or link",
+        "play": "Play"
+      }
+    },
     "volume": {
       "slider": "Volume Slider",
       "mute": "Mute volume",
@@ -215,6 +234,14 @@
         "start": "Could not start Spotify authorization.",
         "invalidRedirect": "Paste the complete URL returned by Spotify.",
         "denied": "Spotify authorization was declined. Start again if you want to connect."
+      },
+      "soloist": {
+        "title": "Spotify Soloist",
+        "description": "Update the Soloist API key. The key is sent to the jukebox backend, saved in Soloist's private data directory, and Soloist is restarted.",
+        "trustedNetwork": "Only update keys on a trusted local network. This settings connection does not provide a separate admin login.",
+        "apiKeyLabel": "Spotify Soloist API key",
+        "updateKey": "Save key and restart Soloist",
+        "keyUpdated": "Soloist API key updated and the player restarted."
       }
     },
     "dialogs": {

@@ -41,7 +41,7 @@ describe('Spotify settings', () => {
       'https://accounts.spotify.com/authorize?state=test',
     );
 
-    fireEvent.change(screen.getByRole('textbox'), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'settings.spotify.redirectLabel' }), {
       target: { value: 'http://127.0.0.1:8888/callback?code=abc&state=test' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'settings.spotify.finish' }));
@@ -51,5 +51,26 @@ describe('Spotify settings', () => {
       'completeSpotifyAuthorization',
       { code: 'abc', state: 'test' },
     );
+  });
+
+  it('submits the Soloist API key without retaining it in the form', async () => {
+    request
+      .mockResolvedValueOnce({ result: { status: 'not_connected' } })
+      .mockResolvedValueOnce({ result: { ok: true, restarted: true } });
+
+    render(<SpotifySettings />);
+    const keyField = screen.getByLabelText('settings.spotify.soloist.apiKeyLabel');
+    fireEvent.change(keyField, { target: { value: 'soloist-test-key' } });
+    fireEvent.click(screen.getByRole(
+      'button',
+      { name: 'settings.spotify.soloist.updateKey' },
+    ));
+
+    expect(await screen.findByText('settings.spotify.soloist.keyUpdated')).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith(
+      'setSpotifySoloistApiKey',
+      { api_key: 'soloist-test-key' },
+    );
+    expect(keyField).toHaveValue('');
   });
 });

@@ -7,6 +7,7 @@ import Controls from './controls';
 import Display from './display';
 import SeekBar from './seekbar';
 import Volume from './volume';
+import MediaSearch from './media-search';
 
 import AppSettingsContext from '../../context/appsettings/context';
 import PlayerContext from '../../context/player/context';
@@ -14,7 +15,7 @@ import request from '../../utils/request';
 
 const Player = () => {
   const { state: { playerstatus } } = useContext(PlayerContext);
-  const { file } = playerstatus || {};
+  const { file, cover_url: coverUrl, source } = playerstatus || {};
 
   const [coverImage, setCoverImage] = useState(undefined);
   const [backgroundImage, setBackgroundImage] = useState('none');
@@ -26,9 +27,18 @@ const Player = () => {
   const { show_covers } = settings;
 
   useEffect(() => {
+    let active = true;
+    setCoverImage(undefined);
+    setBackgroundImage('none');
+
+    if (coverUrl && show_covers) {
+      setCoverImage(coverUrl);
+      return () => { active = false; };
+    }
+
     const getCoverArt = async () => {
       const { result } = await request('getSingleCoverArt', { song_url: file });
-      if (result) {
+      if (active && result) {
         setCoverImage(`/cover-cache/${result}`);
         setBackgroundImage([
           'linear-gradient(to bottom, rgba(18, 18, 18, 0.5), rgba(18, 18, 18, 1))',
@@ -37,10 +47,11 @@ const Player = () => {
       };
     }
 
-    if (file && show_covers) {
+    if (file && show_covers && (!source || source === 'mpd')) {
       getCoverArt();
     }
-  }, [file]);
+    return () => { active = false; };
+  }, [file, coverUrl, show_covers, source]);
 
   return (
     <Grid
@@ -69,6 +80,9 @@ const Player = () => {
           <SeekBar />
           <Controls />
           <Volume />
+        </Grid>
+        <Grid item xs={12}>
+          <MediaSearch />
         </Grid>
       </Grid>
     </Grid>

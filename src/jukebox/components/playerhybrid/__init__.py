@@ -8,6 +8,8 @@ import subprocess
 import components.player
 import jukebox.cfghandler
 import jukebox.plugs as plugs
+import jukebox.multitimer as multitimer
+import jukebox.publishing as publishing
 import misc
 
 
@@ -15,6 +17,12 @@ from .playcontentcallback import PlayContentCallbacks, PlayCardState
 
 from components.playermpd import PlayerMPD
 from components.playerspotify import PlayerSpotify
+from components.playeryoutube import PlayerYoutube, PlayerYoutubeError, is_youtube_url
+from components.playerspotifysoloist import (
+    PlayerSpotifySoloist,
+    PlayerSpotifySoloistError,
+    spotify_uri,
+)
 
 logger = logging.getLogger('jb.PlayerHybrid')
 cfg = jukebox.cfghandler.get_handler('jukebox')
@@ -24,13 +32,25 @@ class PlayerHybrid:
     """Interface to Hyprid Music Player Daemon"""
 
     def __init__(self):
-        self._player_mpd = PlayerMPD()
+        self._player_mpd = PlayerMPD(publish_status=False)
         self._player_spotify = PlayerSpotify()
+        self._player_youtube = PlayerYoutube()
+        self._player_spotify_soloist = PlayerSpotifySoloist()
+        try:
+            self._player_spotify_soloist.start()
+        except PlayerSpotifySoloistError as error:
+            logger.warning('Spotify Soloist could not be started: %s', error)
         # set mpd as default player
         self.current_player = self._player_mpd
+        self._status_timer = multitimer.GenericEndlessTimerClass(
+            'playerhybrid.status', 1, self._publish_player_status)
+        self._status_timer.start()
 
     def exit(self):
         logger.debug("Exit routine of players started")
+        self._status_timer.cancel()
+        self._player_youtube.exit()
+        self._player_spotify_soloist.exit()
         self._player_spotify.exit()
         return self._player_mpd.exit()
 
@@ -38,15 +58,15 @@ class PlayerHybrid:
         self.player_mpd.connect()
 
     def decode_repeat_mode(self):
-        self.current_player.decode_repeat_mode()
+        self._player_mpd.decode_repeat_mode()
 
     def decode_2nd_swipe_option(self):
-        self.current_player.decode_2nd_swipe_option()
+        self._player_mpd.decode_2nd_swipe_option()
 
     def set_current_player(self, player):
         """
         Set the current player based on the player type.
-        :param player: PlayerMPD or PlayerSpotify
+        :param player: One of the active player implementations
         """
         if self.current_player != player:
             logger.debug("Switching player")
@@ -55,20 +75,47 @@ class PlayerHybrid:
             self.current_player = player
 
     def _play_spotify_uri(self, uri):
-        if self._player_spotify.play_single(uri):
-            self.set_current_player(self._player_spotify)
+        normalized_uri = spotify_uri(uri)
+        self.set_current_player(self._player_spotify_soloist)
+        self._player_spotify_soloist.play_single(normalized_uri)
+
+    def _play_youtube_url(self, url):
+        self.set_current_player(self._player_youtube)
+        self._player_youtube.play_single(url)
+
+    def _publish_player_status(self):
+        publishing.get_publisher().send('playerstatus', self.playerstatus())
+
+    @plugs.tag
+    def search_youtube(self, query):
+        return self._player_youtube.search(query)
+
+    @plugs.tag
+    def play_youtube(self, url, title=None, uploader=None, thumbnail=None):
+        if not is_youtube_url(url):
+            raise PlayerYoutubeError('Please provide a valid HTTPS YouTube URL.')
+        self.set_current_player(self._player_youtube)
+        self._player_youtube.play_single(url, {
+            'title': title,
+            'uploader': uploader,
+            'thumbnail': thumbnail,
+        })
+
+    @plugs.tag
+    def set_spotify_soloist_api_key(self, api_key):
+        return self._player_spotify_soloist.set_api_key(api_key)
 
     @plugs.tag
     def get_player_type_and_version(self):
-        return self.current_player.get_player_type_and_version()
+        return self._player_mpd.get_player_type_and_version()
 
     @plugs.tag
     def update(self):
-        return self.current_player.update()
+        return self._player_mpd.update()
 
     @plugs.tag
     def update_wait(self):
-        return self.current_player.update_wait()
+        return self._player_mpd.update_wait()
 
     @plugs.tag
     def play(self):
@@ -124,21 +171,23 @@ class PlayerHybrid:
 
     @plugs.tag
     def map_filename_to_playlist_pos(self, filename):
-        self.current_player.map_filename_to_playlist_pos(filename)
+        self._player_mpd.map_filename_to_playlist_pos(filename)
 
     @plugs.tag
     def remove(self):
-        self.current_player.remove()
+        self._player_mpd.remove()
 
     @plugs.tag
     def move(self):
-        self.current_player.move()
+        self._player_mpd.move()
 
     @plugs.tag
     def play_single(self, song_url):
         logger.debug(f"Playing single song: {song_url}")
-        if song_url.startswith('spotify:'):
+        if song_url.startswith('spotify:') or 'open.spotify.com/' in song_url:
             self._play_spotify_uri(song_url)
+        elif is_youtube_url(song_url):
+            self._play_youtube_url(song_url)
         else:
             self.set_current_player(self._player_mpd)
             self.current_player.play_single(song_url)
@@ -164,33 +213,39 @@ class PlayerHybrid:
     @plugs.tag
     def play_card(self, folder: str, recursive: bool = False):
         logger.debug(f"Playing folder: {folder}")
-        if folder.startswith('spotify:'):
+        if folder.startswith('spotify:') or 'open.spotify.com/' in folder:
             self._play_spotify_uri(folder)
+        elif is_youtube_url(folder):
+            self._play_youtube_url(folder)
         else:
             self.set_current_player(self._player_mpd)
             self.current_player.play_card(folder, recursive)
 
     @plugs.tag
     def get_single_coverart(self, song_url):
-        return self.current_player.get_single_coverart(song_url)
+        if self.current_player is not self._player_mpd:
+            return None
+        return self._player_mpd.get_single_coverart(song_url)
 
     @plugs.tag
     def get_album_coverart(self, albumartist: str, album: str):
-        return self.current_player.get_album_coverart(albumartist, album)
+        return self._player_mpd.get_album_coverart(albumartist, album)
 
     @plugs.tag
     def flush_coverart_cache(self):
-        return self.current_player.flush_coverart_cache()
+        return self._player_mpd.flush_coverart_cache()
 
     @plugs.tag
     def get_folder_content(self, folder: str):
-        return self.current_player.get_folder_content(folder)
+        return self._player_mpd.get_folder_content(folder)
 
     @plugs.tag
     def play_folder(self, folder: str, recursive: bool = False) -> None:
         logger.debug(f"Playing folder: {folder}")
-        if folder.startswith('spotify:'):
+        if folder.startswith('spotify:') or 'open.spotify.com/' in folder:
             self._play_spotify_uri(folder)
+        elif is_youtube_url(folder):
+            self._play_youtube_url(folder)
         else:
             self.set_current_player(self._player_mpd)
             self.current_player.play_folder(folder, recursive)
@@ -198,7 +253,7 @@ class PlayerHybrid:
     @plugs.tag
     def play_album(self, albumartist: str, album: str):
         logger.debug(f"Playing album: {album}")
-        if album.startswith('spotify:'):
+        if album.startswith('spotify:') or 'open.spotify.com/' in album:
             self._play_spotify_uri(album)
         else:
             self.set_current_player(self._player_mpd)
@@ -206,11 +261,15 @@ class PlayerHybrid:
 
     @plugs.tag
     def queue_load(self, folder):
-        self.current_player.queue_load(folder)
+        self._player_mpd.queue_load(folder)
 
     @plugs.tag
     def playerstatus(self):
-        return self.current_player.playerstatus()
+        status = dict(self.current_player.playerstatus())
+        status['source'] = getattr(self.current_player, 'source', status.get('source', 'mpd'))
+        if self.current_player is self._player_mpd:
+            status['source'] = 'mpd'
+        return status
 
     @plugs.tag
     def get_spotify_auth_status(self):
@@ -226,23 +285,23 @@ class PlayerHybrid:
 
     @plugs.tag
     def playlistinfo(self):
-        return self.current_player.playlistinfo()
+        return self._player_mpd.playlistinfo()
 
     @plugs.tag
     def list_all_dirs(self):
-        return self.current_player.list_all_dirs()
+        return self._player_mpd.list_all_dirs()
 
     @plugs.tag
     def list_albums(self):
-        return self.current_player.list_albums()
+        return self._player_mpd.list_albums()
 
     @plugs.tag
     def list_songs_by_artist_and_album(self, albumartist, album):
-        return self.current_player.list_songs_by_artist_and_album(albumartist, album)
+        return self._player_mpd.list_songs_by_artist_and_album(albumartist, album)
 
     @plugs.tag
     def get_song_by_url(self, song_url):
-        return self.current_player.get_song_by_url(song_url)
+        return self._player_mpd.get_song_by_url(song_url)
 
 
 # ---------------------------------------------------------------------------

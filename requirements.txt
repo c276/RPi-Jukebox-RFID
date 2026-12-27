@@ -15,6 +15,7 @@ pyalsaaudio
 pulsectl
 python-mpd2
 spotipy
+websockets>=13,<16
 ruamel.yaml
 # For playlistgenerator
 requests

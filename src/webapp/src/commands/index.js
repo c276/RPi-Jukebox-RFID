@@ -57,6 +57,21 @@ const commands = {
     plugin: 'ctrl',
     method: 'get_spotify_auth_status',
   },
+  setSpotifySoloistApiKey: {
+    _package: 'player',
+    plugin: 'ctrl',
+    method: 'set_spotify_soloist_api_key',
+  },
+  searchYoutube: {
+    _package: 'player',
+    plugin: 'ctrl',
+    method: 'search_youtube',
+  },
+  playYoutube: {
+    _package: 'player',
+    plugin: 'ctrl',
+    method: 'play_youtube',
+  },
   beginSpotifyAuthorization: {
     _package: 'player',
     plugin: 'ctrl',

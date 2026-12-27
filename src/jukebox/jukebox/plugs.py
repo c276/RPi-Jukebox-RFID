@@ -96,6 +96,7 @@ logger_call = logging.getLogger('jb.plugin.call')
 
 _SENSITIVE_LOG_KEYS = {
     'access_token',
+    'api_key',
     'authorization_url',
     'authorization_code',
     'client_secret',

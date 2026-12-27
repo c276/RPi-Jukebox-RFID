@@ -25,6 +25,8 @@ const SpotifySettings = () => {
   const [authorizationUrl, setAuthorizationUrl] = useState('');
   const [expectedRedirectUri, setExpectedRedirectUri] = useState('');
   const [redirectUrl, setRedirectUrl] = useState('');
+  const [soloistApiKey, setSoloistApiKey] = useState('');
+  const [soloistSuccess, setSoloistSuccess] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -105,6 +107,26 @@ const SpotifySettings = () => {
     setBusy(false);
   };
 
+  const updateSoloistApiKey = async (event) => {
+    event.preventDefault();
+    const apiKey = soloistApiKey.trim();
+    if (!apiKey) return;
+    setBusy(true);
+    setError('');
+    setSoloistSuccess('');
+    const { error: requestError } = await request(
+      'setSpotifySoloistApiKey',
+      { api_key: apiKey },
+    );
+    setSoloistApiKey('');
+    if (requestError) {
+      setError(errorMessage(requestError));
+    } else {
+      setSoloistSuccess(t('settings.spotify.soloist.keyUpdated'));
+    }
+    setBusy(false);
+  };
+
   return (
     <Card>
       <CardHeader title={t('settings.spotify.title')} />
@@ -177,6 +199,51 @@ const SpotifySettings = () => {
               </Grid>
             </Grid>
           )}
+          <Grid item>
+            <Divider />
+          </Grid>
+          <Grid item>
+            <Typography variant="h6">
+              {t('settings.spotify.soloist.title')}
+            </Typography>
+            <Typography>{t('settings.spotify.soloist.description')}</Typography>
+          </Grid>
+          <Grid item>
+            <Alert severity="warning">
+              {t('settings.spotify.soloist.trustedNetwork')}
+            </Alert>
+          </Grid>
+          {soloistSuccess && (
+            <Grid item>
+              <Alert severity="success">{soloistSuccess}</Alert>
+            </Grid>
+          )}
+          <Grid item>
+            <form onSubmit={updateSoloistApiKey}>
+              <Grid container direction="column" spacing={2}>
+                <Grid item>
+                  <TextField
+                    fullWidth
+                    type="password"
+                    label={t('settings.spotify.soloist.apiKeyLabel')}
+                    value={soloistApiKey}
+                    onChange={(event) => setSoloistApiKey(event.target.value)}
+                    autoComplete="new-password"
+                    inputProps={{ maxLength: 4096 }}
+                  />
+                </Grid>
+                <Grid item>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={busy || !soloistApiKey.trim()}
+                  >
+                    {t('settings.spotify.soloist.updateKey')}
+                  </Button>
+                </Grid>
+              </Grid>
+            </form>
+          </Grid>
         </Grid>
       </CardContent>
     </Card>

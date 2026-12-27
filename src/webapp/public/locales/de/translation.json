@@ -188,6 +188,25 @@
     "seekbar": {
       "song-position": "Aktuelle Position"
     },
+    "media": {
+      "title": "Online-Medien",
+      "source": {
+        "youtube": "YouTube",
+        "spotify_soloist": "Spotify"
+      },
+      "youtube": {
+        "title": "YouTube durchsuchen",
+        "query": "Titel oder Künstler suchen",
+        "search": "Suchen",
+        "play": "Abspielen"
+      },
+      "spotify": {
+        "title": "Spotify",
+        "description": "Hier gibt es keine Spotify-Katalogsuche. Füge eine Spotify-URI oder einen Spotify-Link ein.",
+        "uri": "Spotify-URI oder Link",
+        "play": "Abspielen"
+      }
+    },
     "volume": {
       "slider": "Lautstärkeregler",
       "mute": "Stumm schalten",
@@ -215,6 +234,14 @@
         "start": "Spotify-Autorisierung konnte nicht gestartet werden.",
         "invalidRedirect": "Füge die vollständige von Spotify zurückgegebene URL ein.",
         "denied": "Spotify-Autorisierung wurde abgelehnt. Starte den Vorgang erneut, wenn du verbinden möchtest."
+      },
+      "soloist": {
+        "title": "Spotify Soloist",
+        "description": "Aktualisiere den Soloist-API-Schlüssel. Der Schlüssel wird an das Jukebox-Backend gesendet, im privaten Soloist-Datenverzeichnis gespeichert und der Player neu gestartet.",
+        "trustedNetwork": "Aktualisiere Schlüssel nur in einem vertrauenswürdigen lokalen Netzwerk. Diese Einstellungen bieten keine separate Administrator-Anmeldung.",
+        "apiKeyLabel": "Spotify-Soloist-API-Schlüssel",
+        "updateKey": "Schlüssel speichern und Soloist neu starten",
+        "keyUpdated": "Soloist-API-Schlüssel aktualisiert und Player neu gestartet."
       }
     },
     "dialogs": {

@@ -30,6 +30,8 @@ const Controls = () => {
     isSingle,
     songIsScheduled
   } = state;
+  const source = playerstatus?.source || 'mpd';
+  const supportsTrackSkip = source !== 'youtube';
 
   const toggleShuffle = () => {
     request('shuffle', { option: 'toggle' });
@@ -77,6 +79,7 @@ const Controls = () => {
       <IconButton
         aria-label={labelShuffle()}
         color={isShuffle ? 'primary' : undefined}
+        disabled={source !== 'mpd'}
         onClick={toggleShuffle}
         size="large"
         sx={iconStyles}
@@ -88,7 +91,7 @@ const Controls = () => {
       {/* Skip to previous song */}
       <IconButton
         aria-label={t('player.controls.prev_song')}
-        disabled={!songIsScheduled}
+        disabled={!songIsScheduled || !supportsTrackSkip}
         onClick={e => request('prev_song')}
         size="large"
         sx={iconStyles}
@@ -126,7 +129,7 @@ const Controls = () => {
       {/* Skip to next song */}
       <IconButton
         aria-label={t('player.controls.next_song')}
-        disabled={!songIsScheduled}
+        disabled={!songIsScheduled || !supportsTrackSkip}
         onClick={e => request('next_song')}
         size="large"
         sx={iconStyles}
@@ -139,6 +142,7 @@ const Controls = () => {
       <IconButton
         aria-label={labelRepeat()}
         color={isRepeat ? 'primary' : undefined}
+        disabled={source !== 'mpd'}
         onClick={toggleRepeat}
         size="large"
         sx={iconStyles}

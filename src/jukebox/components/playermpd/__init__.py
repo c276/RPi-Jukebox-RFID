@@ -143,7 +143,7 @@ class MpdLock:
 class PlayerMPD:
     """Interface to MPD Music Player Daemon"""
 
-    def __init__(self):
+    def __init__(self, publish_status=True):
         self.nvm = nv_manager()
         self.mpd_host = cfg.getn('playermpd', 'host')
         self.music_player_status = self.nvm.load(cfg.getn('playermpd', 'status_file'))
@@ -222,6 +222,7 @@ class PlayerMPD:
         self.old_song = None
         self.mpd_status = {}
         self.mpd_status_poll_interval = 0.25
+        self.publish_status = publish_status
         self.mpd_lock = MpdLock(self.mpd_client, self.mpd_host, 6600)
         self.status_is_closing = False
         # self.status_thread = threading.Timer(self.mpd_status_poll_interval, self._mpd_status_poll).start()
@@ -323,7 +324,8 @@ class PlayerMPD:
             del self.mpd_status['volume']
         except KeyError:
             pass
-        publishing.get_publisher().send('playerstatus', self.mpd_status)
+        if self.publish_status:
+            publishing.get_publisher().send('playerstatus', self.mpd_status)
 
     # MPD can play absolute paths but can find songs in its database only by relative path
     # This function aims to prepare the song_url accordingly

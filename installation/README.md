@@ -79,6 +79,46 @@ or
 systemctl --user status spotifyd
 ```
 
+## YouTube and Spotify Soloist players
+
+The jukebox hybrid player can play local MPD tracks, YouTube audio, and Spotify
+through Spotify Soloist. YouTube search and playback use `yt-dlp` and `mpv`;
+Soloist is started and restarted by the jukebox daemon as a native child
+process. No media-player containers are used.
+
+For an existing installation, set `modules.named.player: playerhybrid` in
+`shared/settings/jukebox.yaml`; fresh installations use the hybrid player by
+default. The jukebox installer installs the YouTube runtime dependencies on
+the Raspberry Pi and installs the Python WebSocket client from the repository's
+`requirements.txt`:
+
+```bash
+sudo apt update
+sudo apt install -y mpv yt-dlp
+```
+
+Install the Soloist binary separately because Spotify does not permit this
+project to redistribute it:
+
+1. Download the Linux build for the Pi's architecture from Spotify's official
+   [Soloist Getting Started guide](https://developer.spotify.com/personal/documentation/soloist/tutorials/getting-started).
+2. Install the executable at `/usr/local/bin/soloist` and make it executable:
+
+   ```bash
+   sudo install -m 0755 /path/to/downloaded/soloist /usr/local/bin/soloist
+   ```
+
+3. Open **Settings → Spotify Soloist** in the jukebox webapp and paste the API
+   key created in the Spotify Developer Dashboard. The backend pipes the key
+   to `soloist setup-api-key` on stdin; it is not saved in jukebox settings or
+   returned to the browser. Soloist's private state is stored in
+   `shared/settings/spotify-soloist/`.
+
+The Soloist settings action restarts the player automatically. Keep the
+webapp on a trusted LAN: the current RPC/UI has no separate administrator
+authentication, and deployments without HTTPS do not encrypt the key while it
+is submitted. Do not expose the jukebox webapp or Soloist WebSocket publicly.
+
 [Enable logfile for jukebox]
 Copy service and timer files
 

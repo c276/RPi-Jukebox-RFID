@@ -101,6 +101,17 @@ playermpd:
   repeat_action:
   # Must be one of: 'on', 'off'
     alias: on
+playeryoutube:
+  mpv_bin: /usr/bin/mpv
+  yt_dlp_bin: /usr/bin/yt-dlp
+  mpv_socket: ../../shared/settings/mpv-youtube.sock
+playerspotifysoloist:
+  binary: /usr/local/bin/soloist
+  data_dir: ../../shared/settings/spotify-soloist
+  cache_dir: ../../shared/settings/spotify-soloist-cache
+  device_name: RPi-Jukebox
+  websocket_host: 127.0.0.1
+  websocket_port: 8765
 playerspotify:
   # Config of the Spotify Player
   status_file: ../../shared/settings/spotify_player_status.json

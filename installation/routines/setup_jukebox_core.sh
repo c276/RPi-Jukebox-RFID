@@ -19,6 +19,9 @@ _jukebox_core_install_os_dependencies() {
     --allow-downgrades \
     --allow-remove-essential \
     --allow-change-held-packages
+
+  print_lc "  Install YouTube playback dependencies"
+  sudo apt-get -y install mpv yt-dlp --no-install-recommends
 }
 
 _jukebox_core_build_and_install_lgpio() {
@@ -138,6 +141,7 @@ _jukebox_core_check() {
 
     local apt_packages=$(get_args_from_file "${INSTALLATION_PATH}/packages-core.txt")
     verify_apt_packages $apt_packages
+    verify_apt_packages mpv yt-dlp
 
     verify_dirs_exists "${VIRTUAL_ENV}"
 

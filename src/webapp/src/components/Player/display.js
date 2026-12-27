@@ -16,6 +16,9 @@ const Display = () => {
     overflow: 'hidden',
     textOverflow: 'ellipsis',
   };
+  const detail = playerstatus?.source && playerstatus.source !== 'mpd'
+    ? t(`player.media.source.${playerstatus.source}`)
+    : (playerstatus?.album || playerstatus?.file);
 
   return (
     <Grid container>
@@ -28,7 +31,7 @@ const Display = () => {
       <Typography sx={dontBreak} variant="subtitle1" color="textSecondary">
         {playerstatus?.songid && (playerstatus?.artist || t('player.display.unknown-artist')) }
         <span sx={{ marginLeft: '5px', marginRight: '5px' }}>&bull;</span>
-        {playerstatus?.songid && (playerstatus?.album || playerstatus?.file) }
+        {playerstatus?.songid && detail}
       </Typography>
     </Grid>
   );
