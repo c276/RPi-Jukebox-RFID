@@ -224,6 +224,25 @@
       "title": "Allgmeine Einstellungen",
       "show_covers": {
         "title": "Cover anzeigen"
+      },
+      "upload": {
+        "title": "Audiodateien hochladen",
+        "description": "Audiodateien zur Musikbibliothek hinzufügen. Wähle einen vorhandenen Ordner oder erstelle einen neuen. Vorhandene Dateien werden nicht überschrieben. Maximal 500 MB pro Datei.",
+        "destination": "Upload-Ziel",
+        "library-root": "Hauptverzeichnis der Musikbibliothek",
+        "create-folder": "Neuen Ordner erstellen…",
+        "new-folder-name": "Name des neuen Ordners",
+        "folder-load-failed": "Musikordner konnten nicht geladen werden. Der Upload ins Hauptverzeichnis oder in einen neuen Ordner ist weiterhin möglich.",
+        "invalid-folder-name": "Gib einen gültigen einzelnen Ordnernamen ohne Schrägstriche ein.",
+        "choose-files": "Dateien auswählen",
+        "no-files": "Keine Dateien ausgewählt",
+        "selected-count": "{{count}} Datei(en) ausgewählt",
+        "upload-button": "Hochladen",
+        "uploading": "Wird hochgeladen…",
+        "success": "{{count}} Datei(en) hochgeladen und Musikbibliothek aktualisiert.",
+        "failed": "Hochladen fehlgeschlagen: {{error}}",
+        "file-too-large": "{{fileName}} überschreitet die maximale Größe von 500 MB.",
+        "library-update-failed": "{{fileName}} wurde hochgeladen, aber die Musikbibliothek konnte nicht aktualisiert werden: {{error}}"
       }
     },
     "timers": {

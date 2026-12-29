@@ -230,6 +230,26 @@ class PlayerHybrid:
     def get_song_by_url(self, song_url):
         return self.current_player.get_song_by_url(song_url)
 
+    @plugs.tag
+    def list_audio_upload_folders(self):
+        return self._player_mpd.list_audio_upload_folders()
+
+    @plugs.tag
+    def begin_audio_upload(self, file_name: str, folder_path: str = '', create_folder: bool = False):
+        return self._player_mpd.begin_audio_upload(file_name, folder_path, create_folder)
+
+    @plugs.tag
+    def write_audio_upload_chunk(self, upload_id: str, offset: int, chunk_base64: str):
+        return self._player_mpd.write_audio_upload_chunk(upload_id, offset, chunk_base64)
+
+    @plugs.tag
+    def finish_audio_upload(self, upload_id: str):
+        return self._player_mpd.finish_audio_upload(upload_id)
+
+    @plugs.tag
+    def abort_audio_upload(self, upload_id: str):
+        return self._player_mpd.abort_audio_upload(upload_id)
+
 
 # ---------------------------------------------------------------------------
 # Plugin Initializer / Finalizer

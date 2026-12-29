@@ -82,11 +82,15 @@ sudo -u mpd speaker-test -t wav -c 2
 # werden. Bei Wifi also braucht man 3 Funktionen: on / off / toggle. Toggle ist dann first swipe / second swipe
 
 import os
+import base64
 import mpd
+import shutil
 import threading
 import logging
 import time
 import functools
+import tempfile
+import uuid
 from pathlib import Path
 import components.player
 import jukebox.cfghandler
@@ -143,7 +147,14 @@ class MpdLock:
 class PlayerMPD:
     """Interface to MPD Music Player Daemon"""
 
+    AUDIO_UPLOAD_MAX_SIZE = 500 * 1024 * 1024
+    AUDIO_UPLOAD_MAX_CHUNK_SIZE = 256 * 1024
+    AUDIO_UPLOAD_EXPIRY_SECONDS = 30 * 60
+    AUDIO_UPLOAD_EXTENSIONS = {'.aac', '.flac', '.m4a', '.mp3', '.ogg', '.opus', '.wav', '.wma'}
+
     def __init__(self):
+        self._audio_uploads = {}
+        self._audio_upload_lock = threading.RLock()
         self.nvm = nv_manager()
         self.mpd_host = cfg.getn('playermpd', 'host')
         self.music_player_status = self.nvm.load(cfg.getn('playermpd', 'status_file'))
@@ -761,6 +772,210 @@ class PlayerMPD:
             result = self.mpd_client.listall()
             # list = [entry for entry in list if 'directory' in entry]
         return result
+
+    def _expire_audio_uploads(self):
+        now = time.time()
+        with self._audio_upload_lock:
+            expired_ids = [
+                upload_id
+                for upload_id, upload in self._audio_uploads.items()
+                if now - upload['last_activity'] > self.AUDIO_UPLOAD_EXPIRY_SECONDS
+            ]
+            for upload_id in expired_ids:
+                upload = self._audio_uploads.pop(upload_id)
+                try:
+                    os.unlink(upload['temp_path'])
+                except FileNotFoundError:
+                    pass
+
+    @staticmethod
+    def _normalize_audio_upload_folder(folder_path: str, create_folder: bool) -> str:
+        if not isinstance(folder_path, str) or not isinstance(create_folder, bool):
+            raise ValueError('Invalid upload folder.')
+        if not folder_path:
+            if create_folder:
+                raise ValueError('A folder name is required.')
+            return ''
+        if folder_path.startswith('/') or '\\' in folder_path:
+            raise ValueError('Upload folders must be relative to the music library.')
+
+        parts = folder_path.split('/')
+        if create_folder and len(parts) != 1:
+            raise ValueError('A new folder must be a single folder name.')
+        if any(
+            not part
+            or part in {'.', '..'}
+            or len(part) > 255
+            or any(ord(character) < 32 for character in part)
+            for part in parts
+        ):
+            raise ValueError('Invalid upload folder.')
+        return '/'.join(parts)
+
+    @plugs.tag
+    def list_audio_upload_folders(self):
+        """List music-library folders that can be selected as upload destinations."""
+        library_path = components.player.get_music_library_path()
+        if not library_path:
+            raise RuntimeError('The music library path is not configured.')
+
+        library_root = Path(library_path).expanduser().resolve()
+        if not library_root.is_dir():
+            return []
+
+        folders = []
+        for current_path, directory_names, _ in os.walk(library_root, followlinks=False):
+            current = Path(current_path)
+            safe_directory_names = []
+            for directory_name in directory_names:
+                if '\\' in directory_name or any(ord(character) < 32 for character in directory_name):
+                    continue
+                directory = current / directory_name
+                if directory.is_symlink():
+                    continue
+                safe_directory_names.append(directory_name)
+                folders.append(directory.relative_to(library_root).as_posix())
+            directory_names[:] = safe_directory_names
+        return sorted(folders, key=str.casefold)
+
+    @plugs.tag
+    def begin_audio_upload(self, file_name: str, folder_path: str = '', create_folder: bool = False):
+        """Create a temporary upload for one audio file in the music library."""
+        self._expire_audio_uploads()
+        safe_name = os.path.basename(file_name.replace('\\', '/')).strip()
+        if not safe_name or safe_name in {'.', '..'} or len(safe_name) > 255:
+            raise ValueError('Invalid file name.')
+        if any(ord(character) < 32 for character in safe_name):
+            raise ValueError('File names cannot contain control characters.')
+        if Path(safe_name).suffix.lower() not in self.AUDIO_UPLOAD_EXTENSIONS:
+            raise ValueError('Unsupported audio file type.')
+        safe_folder = self._normalize_audio_upload_folder(folder_path, create_folder)
+
+        file_descriptor, temp_path = tempfile.mkstemp(prefix='jukebox-audio-upload-')
+        os.close(file_descriptor)
+        upload_id = uuid.uuid4().hex
+        with self._audio_upload_lock:
+            self._audio_uploads[upload_id] = {
+                'file_name': safe_name,
+                'folder_path': safe_folder,
+                'create_folder': create_folder,
+                'temp_path': temp_path,
+                'size': 0,
+                'last_activity': time.time(),
+            }
+        return upload_id
+
+    @plugs.tag
+    def write_audio_upload_chunk(self, upload_id: str, offset: int, chunk_base64: str):
+        """Append one ordered, base64-encoded chunk to an active audio upload."""
+        self._expire_audio_uploads()
+        max_encoded_size = ((self.AUDIO_UPLOAD_MAX_CHUNK_SIZE + 2) // 3) * 4
+        if not isinstance(chunk_base64, str) or len(chunk_base64) > max_encoded_size:
+            raise ValueError('Invalid upload chunk size.')
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError('Invalid upload offset.')
+        try:
+            chunk = base64.b64decode(chunk_base64, validate=True)
+        except (ValueError, TypeError) as error:
+            raise ValueError('Invalid upload chunk encoding.') from error
+        if not chunk or len(chunk) > self.AUDIO_UPLOAD_MAX_CHUNK_SIZE:
+            raise ValueError('Invalid upload chunk size.')
+
+        with self._audio_upload_lock:
+            upload = self._audio_uploads.get(upload_id)
+            if upload is None:
+                raise ValueError('Upload not found or expired.')
+            if offset != upload['size']:
+                raise ValueError('Upload chunk is out of sequence.')
+            if upload['size'] + len(chunk) > self.AUDIO_UPLOAD_MAX_SIZE:
+                raise ValueError('Audio file exceeds the 500 MB upload limit.')
+            with open(upload['temp_path'], 'ab') as temporary_file:
+                temporary_file.write(chunk)
+            upload['size'] += len(chunk)
+            upload['last_activity'] = time.time()
+            return upload['size']
+
+    @plugs.tag
+    def finish_audio_upload(self, upload_id: str):
+        """Move a completed upload into the selected music folder and refresh MPD."""
+        self._expire_audio_uploads()
+        with self._audio_upload_lock:
+            upload = self._audio_uploads.pop(upload_id, None)
+        if upload is None:
+            raise ValueError('Upload not found or expired.')
+        if upload['size'] == 0:
+            os.unlink(upload['temp_path'])
+            raise ValueError('Cannot save an empty audio file.')
+
+        library_path = components.player.get_music_library_path()
+        if not library_path:
+            os.unlink(upload['temp_path'])
+            raise RuntimeError('The music library path is not configured.')
+
+        library_root = Path(library_path).expanduser().resolve()
+        destination = None
+        destination_created = False
+        completed = False
+        try:
+            destination_dir = library_root
+            folder_parts = upload['folder_path'].split('/') if upload['folder_path'] else []
+            for folder_part in folder_parts:
+                next_directory = destination_dir / folder_part
+                if upload['create_folder']:
+                    next_directory.mkdir(exist_ok=True)
+                if next_directory.is_symlink() or not next_directory.is_dir():
+                    raise ValueError('The selected upload folder does not exist or is unsafe.')
+                resolved_directory = next_directory.resolve()
+                if os.path.commonpath((str(library_root), str(resolved_directory))) != str(library_root):
+                    raise ValueError('Upload folders must remain inside the music library.')
+                destination_dir = resolved_directory
+
+            destination = destination_dir / upload['file_name']
+            try:
+                destination_fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+            except FileExistsError as error:
+                raise FileExistsError(
+                    f"A file named '{upload['file_name']}' already exists in the selected upload folder."
+                ) from error
+            destination_created = True
+            with os.fdopen(destination_fd, 'wb') as destination_file:
+                with open(upload['temp_path'], 'rb') as temporary_file:
+                    shutil.copyfileobj(temporary_file, destination_file)
+            try:
+                self.update_wait()
+                library_updated = True
+                update_error = None
+            except Exception as error:
+                logger.exception('Audio uploaded, but MPD library refresh failed')
+                library_updated = False
+                update_error = str(error)
+            result = {'file_name': upload['file_name'], 'library_updated': library_updated}
+            if update_error:
+                result['update_error'] = update_error
+            completed = True
+            return result
+        finally:
+            if destination_created and not completed and destination is not None:
+                try:
+                    os.unlink(destination)
+                except FileNotFoundError:
+                    pass
+            try:
+                os.unlink(upload['temp_path'])
+            except FileNotFoundError:
+                pass
+
+    @plugs.tag
+    def abort_audio_upload(self, upload_id: str):
+        """Discard an incomplete audio upload."""
+        with self._audio_upload_lock:
+            upload = self._audio_uploads.pop(upload_id, None)
+        if upload is not None:
+            try:
+                os.unlink(upload['temp_path'])
+            except FileNotFoundError:
+                pass
+        return upload is not None
 
     @plugs.tag
     def list_albums(self):

@@ -224,6 +224,25 @@
       "title": "General Settings",
       "show_covers": {
         "title": "Show Cover Art"
+      },
+      "upload": {
+        "title": "Upload audio files",
+        "description": "Choose audio files to add to the music library. Select an existing folder or create a new one. Existing files are never overwritten. Maximum 500 MB per file.",
+        "destination": "Upload destination",
+        "library-root": "Music library root",
+        "create-folder": "Create a new folder…",
+        "new-folder-name": "New folder name",
+        "folder-load-failed": "Could not load music library folders. You can still upload to the library root or create a folder.",
+        "invalid-folder-name": "Enter a valid single folder name without slashes.",
+        "choose-files": "Choose files",
+        "no-files": "No files selected",
+        "selected-count": "{{count}} file(s) selected",
+        "upload-button": "Upload",
+        "uploading": "Uploading…",
+        "success": "Uploaded {{count}} file(s) and refreshed the music library.",
+        "failed": "Upload failed: {{error}}",
+        "file-too-large": "{{fileName}} is larger than the 500 MB limit.",
+        "library-update-failed": "{{fileName}} was uploaded, but the music library could not be refreshed: {{error}}"
       }
     },
     "timers": {

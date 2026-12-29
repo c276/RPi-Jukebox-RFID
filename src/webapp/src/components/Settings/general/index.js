@@ -11,6 +11,7 @@ import {
   Grid,
 } from '@mui/material';
 import ShowCovers from './show-covers';
+import UploadAudio from './upload-audio';
 
 const SettingsGeneral = () => {
   const { t } = useTranslation();
@@ -31,6 +32,10 @@ const SettingsGeneral = () => {
         >
           <ShowCovers />
         </Grid>
+      </CardContent>
+      <Divider />
+      <CardContent>
+        <UploadAudio />
       </CardContent>
     </Card>
   );

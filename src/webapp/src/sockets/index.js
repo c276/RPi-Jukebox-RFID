@@ -46,25 +46,19 @@ const initSockets = ({ setState, events }) => {
 const socketRequest = (_package, plugin, method, kwargs) => (
   new Promise((resolve, reject) => {
     const requestId = uuidv4();
+    const server = new zmq.Req();
 
-    socketRequest.server = new zmq.Req();
+    const closeServer = () => {
+      server.close();
+    };
 
-    socketRequest.server.on('message', (msg) => {
+    server.on('message', (msg) => {
       const { id, error, result } = decodeMessage(msg);
+      closeServer();
 
       if (error && error.message) {
         return reject(error.message);
       }
-
-      // This implementation of Req Sockets is not ideal for parallel
-      // requests. In case 2 requests are launched at the same time
-      // both connect to the socket. The first one to return would
-      // close the channel which cancels the second request without
-      // allowing to receive the data. Not closing the channel
-      // here is not ideal, but it's not harmful either.
-      // Ideally, we outsouce `socketRequest.server` similar to
-      // `socket_sub`
-      // socketRequest.server.close();
 
       if (id && id === requestId) {
         return resolve(result);
@@ -74,15 +68,19 @@ const socketRequest = (_package, plugin, method, kwargs) => (
       }
     });
 
-    socketRequest.server.onerror = function (err) {
+    server.onerror = function (err) {
+      closeServer();
       reject(err);
     };
 
     try {
-      socketRequest.server.connect(REQRES_ENDPOINT);
+      server.connect(REQRES_ENDPOINT);
     }
     catch (error) {
+      closeServer();
       console.error(`WebSocket connection to '${REQRES_ENDPOINT} failed: `, error);
+      reject(error);
+      return;
     }
 
     const payload = preparePayload(
@@ -92,7 +90,7 @@ const socketRequest = (_package, plugin, method, kwargs) => (
       method,
       kwargs,
     );
-    socketRequest.server.send(encodeMessage(payload));
+    server.send(encodeMessage(payload));
   })
 );
 

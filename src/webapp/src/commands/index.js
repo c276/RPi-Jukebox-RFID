@@ -35,6 +35,31 @@ const commands = {
     plugin: 'ctrl',
     method: 'get_folder_content',
   },
+  audioUploadFolders: {
+    _package: 'player',
+    plugin: 'ctrl',
+    method: 'list_audio_upload_folders',
+  },
+  beginAudioUpload: {
+    _package: 'player',
+    plugin: 'ctrl',
+    method: 'begin_audio_upload',
+  },
+  writeAudioUploadChunk: {
+    _package: 'player',
+    plugin: 'ctrl',
+    method: 'write_audio_upload_chunk',
+  },
+  finishAudioUpload: {
+    _package: 'player',
+    plugin: 'ctrl',
+    method: 'finish_audio_upload',
+  },
+  abortAudioUpload: {
+    _package: 'player',
+    plugin: 'ctrl',
+    method: 'abort_audio_upload',
+  },
   cardsList: {
     _package: 'cards',
     plugin: 'list_cards',
